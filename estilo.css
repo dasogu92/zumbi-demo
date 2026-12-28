@@ -18,8 +18,8 @@ button:disabled { cursor: default; }
 ul { list-style: none; padding: 0; }
 b { font-weight: 600; }
 
-#app { position: relative; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--fondo); }
-@media (display-mode: standalone) { #app { height: 100vh; } }
+/* Anclada a los bordes: en la app instalada, 100vh puede medir más que el hueco visible y cortar la barra inferior. */
+#app { position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--fondo); }
 main { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: none; padding: 8px 20px calc(16px + var(--abajo)); }
 [data-entra=si] main { animation: entra .32s var(--curva); }
 @keyframes entra { from { opacity: 0; transform: translateY(12px); } }
@@ -53,7 +53,7 @@ h1 { font-size: 22px; line-height: 1.25; font-weight: 600; overflow-wrap: anywhe
 .teclado button { display: grid; place-items: center; font-size: 30px; font-weight: 500; border-radius: 24px; transition: background-color .3s; }
 .teclado button:active { background: var(--capa2); transition: none; } .teclado .icono { width: 28px; height: 28px; stroke-width: 1.8; }
 
-.pestanas { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); padding: 6px 12px calc(4px + max(8px, var(--abajo) - 8px)); border-top: 1px solid var(--linea); }
+.pestanas { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); padding: 6px 12px max(12px, var(--abajo)); border-top: 1px solid var(--linea); }
 .pestanas button { min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; font-weight: 500; color: var(--gris); transition: color .15s; }
 .pestanas [aria-current] { color: var(--miel); }
 
@@ -121,7 +121,7 @@ dialog header { display: flex; align-items: center; justify-content: space-betwe
 /* En un portátil o proyector se ve con tamaño de iPhone */
 @media (min-width: 600px) {
   body { background: #2b2b28; display: grid; place-items: center; }
-  #app { width: 393px; height: min(852px, 100dvh - 32px); border-radius: 48px; --arriba: 12px; --abajo: 16px; }
+  #app { position: relative; inset: auto; width: 393px; height: min(852px, 100dvh - 32px); border-radius: 48px; --arriba: 12px; --abajo: 16px; }
   dialog { inset: 0; margin: auto; width: 393px; height: fit-content; border-radius: 28px; }
 }
 @media (max-height: 700px) { .enorme { font-size: 60px; } .enorme.largo { font-size: 48px; } .boton { min-height: 52px; } }
