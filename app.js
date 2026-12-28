@@ -301,7 +301,8 @@ function cobrarEnSquare() {
 /* El contacto se elige en WhatsApp: ZumBi no guarda teléfonos. */
 function mensajeRecordatorio(c, p) {
   const nombre = /^Usuario \d+$/.test(p.nombre) ? '' : ', ' + p.nombre;
-  return `Hola${nombre}. Te falta pagarme ${euros(p.importe)} de ${c.concepto === 'Gasto compartido' ? 'lo que compartimos' : `«${c.concepto}»`} (${fecha(c.creada)}). ¡Gracias!`;
+  const gasto = c.concepto === 'Gasto compartido' ? 'lo que compartimos el' : `lo de «${c.concepto}» del`;
+  return `¡Hola${nombre}! Te escribo por ${gasto} ${fecha(c.creada)}. Tu parte son ${euros(p.importe)}, cuando te venga bien. ¡Gracias! :)`;
 }
 function abrirWhatsApp(texto) {
   const t = encodeURIComponent(texto);
