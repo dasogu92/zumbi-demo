@@ -3,7 +3,7 @@
 
 /* Clave pública de Supabase: puede verse, la base de datos solo deja usar las funciones de zumbi.sql.
    Con la dirección vacía la demo funciona igual, pero sin conectar dos móviles. */
-const RED = { url: '', clave: '' };
+const RED = { url: 'https://ynkttwrhghqhrinysvbg.supabase.co', clave: 'sb_publishable_cfy8_hXmBzJb1FtsRTvk2g_IQe7OXfx' };
 
 async function rpc(funcion, datos) {
   const r = await fetch(`${RED.url}/rest/v1/rpc/${funcion}`, {
