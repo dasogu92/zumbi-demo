@@ -181,7 +181,7 @@ const pantallas = {
       <p class="enorme">${euros(cobrado(c)).replace(' €', '<small>€</small>')}</p>
       <p class="gris centro">de ${euros(suma(ajenos(c)))}</p>
       ${panal(c)}
-      <div class="abajo">${faltan.length ? boton(`Cobrar a ${esc(faltan[0].nombre)}`, 'cobrar', 'miel', `data-id="${faltan[0].id}"`) : boton('Ver el recibo', 'recibo')}</div>
+      <div class="abajo">${faltan.length ? boton(`Cobrar a ${esc(faltan[0].nombre)}`, 'cobrar', 'miel', `data-id="${faltan[0].id}"`) + boton('Recordar por WhatsApp', 'recordar', 'texto') : boton('Ver el recibo', 'recibo')}</div>
     </main>`;
   },
 
@@ -296,6 +296,18 @@ function cobrarEnSquare() {
   })));
   const r = remoto;
   setTimeout(() => { if (r.vivo && !document.hidden) avisar('¿Tienes instalada la app Square?'); }, 3000);
+}
+
+/* El contacto se elige en WhatsApp: ZumBi no guarda teléfonos. */
+function mensajeRecordatorio(c, p) {
+  const nombre = /^Usuario \d+$/.test(p.nombre) ? '' : ', ' + p.nombre;
+  return `Hola${nombre}. Te falta pagarme ${euros(p.importe)} de ${c.concepto === 'Gasto compartido' ? 'lo que compartimos' : `«${c.concepto}»`} (${fecha(c.creada)}). ¡Gracias!`;
+}
+function abrirWhatsApp(texto) {
+  const t = encodeURIComponent(texto);
+  if (!/iPhone|iPad|Android/.test(navigator.userAgent)) return void window.open('https://wa.me/?text=' + t, '_blank', 'noopener');
+  abrirApp('whatsapp://send?text=' + t);
+  setTimeout(() => { if (!document.hidden) avisar('¿Tienes instalado WhatsApp?'); }, 3000);
 }
 
 /* ---------- Cobro ---------- */
@@ -427,6 +439,11 @@ const acciones = {
     datos.cuentas.unshift(c); guardar(); abierta = c.id; ir(pendientes(c).length ? 'cuenta' : 'recibo');
   },
   abrir: id => { abierta = id; ir(pendientes(cuenta()).length ? 'cuenta' : 'recibo'); },
+  recordar: id => {
+    const c = cuenta(), faltan = pendientes(c), p = id == null ? faltan.length === 1 && faltan[0] : faltan.find(p => p.id === +id);
+    if (p) { cerrar(); return abrirWhatsApp(mensajeRecordatorio(c, p)); }
+    hoja('¿A quién se lo recuerdas?', `<ul class="grupo">${faltan.map(p => `<li><button data-a="recordar" data-id="${p.id}"><span>${esc(p.nombre)}</span><span class="gris">${euros(p.importe)}</span>${icono('sigue')}</button></li>`).join('')}</ul>`);
+  },
   cobrar: id => { cobro = { pid: +id, fase: 'espera' }; ir('cobro'); },
   reintentar: () => { cobro.fase = 'espera'; ir('cobro'); },
   acercar: presentar,
