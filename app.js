@@ -275,7 +275,7 @@ async function escuchar() {
       const estado = await rpc('zumbi_estado', { id: r.id, secreto: r.mesa.secreto });
       if (!r.vivo) return;
       if (estado === 'pagado') { r.pagado = true; return aceptar(real ? 'tarjeta' : 'presentacion'); }
-      if (estado === 'rechazado') { rechazar = false; cobro.fase = 'rechazado'; ir('cobro'); return pitido(false); }
+      if (estado === 'rechazado') { rechazar = false; cobro.fase = 'rechazado'; ir('cobro'); return sonar(false); }
       if (estado === 'cerrado' || !estado) { r.id = null; await espera(900); continue; }
       senal(real ? (r.enSquare ? 'Termina el cobro en Square' : 'Listo para cobrar') : estado === 'visto' ? 'Pagando desde su móvil' : 'Acerca la tarjeta o el móvil', true);
     } catch { senal(real ? 'Sin conexión' : 'Acerca la tarjeta o el móvil', false); }
@@ -313,17 +313,36 @@ function abrirWhatsApp(texto) {
 
 /* ---------- Cobro ---------- */
 
+/* Zumbido de abeja: dos ondas de sierra casi iguales, con temblor de tono y aleteo de volumen.
+   Cada vuelo es [inicio, duración, tono inicial, tono final], en segundos y hercios. */
+const VUELOS = { bien: [[0, .15, 210, 250], [.2, .45, 230, 370]], mal: [[0, .22, 170, 150], [.27, .45, 150, 95]] };
+function zumbar(ctx, vuelos, t0) {
+  const filtro = ctx.createBiquadFilter();
+  filtro.type = 'lowpass'; filtro.frequency.value = 2400; filtro.connect(ctx.destination);
+  const onda = (tipo, hz, t, fin) => { const o = ctx.createOscillator(); o.type = tipo; o.frequency.value = hz; o.start(t); o.stop(fin); return o; };
+  const nivel = v => { const g = ctx.createGain(); g.gain.value = v; return g; };
+  for (const [inicio, dura, de, a] of vuelos) {
+    const t = t0 + inicio, fin = t + dura, volumen = nivel(0), aleteo = nivel(.75), temblor = nivel(9);
+    volumen.gain.setValueAtTime(0, t); volumen.gain.linearRampToValueAtTime(.22, t + .03);
+    volumen.gain.setValueAtTime(.22, fin - .1); volumen.gain.linearRampToValueAtTime(0, fin);
+    onda('sine', 32, t, fin).connect(nivel(.25)).connect(aleteo.gain);
+    onda('sine', 13, t, fin).connect(temblor);
+    for (const desafine of [-9, 9]) {
+      const o = onda('sawtooth', de, t, fin);
+      o.detune.value = desafine; o.frequency.setValueAtTime(de, t); o.frequency.exponentialRampToValueAtTime(a, fin);
+      temblor.connect(o.frequency); o.connect(aleteo);
+    }
+    aleteo.connect(volumen).connect(filtro);
+  }
+}
 let audio;
-function pitido(ok) {
-  try {
-    audio ??= new (window.AudioContext || window.webkitAudioContext)();
-    audio.resume();
-    (ok ? [880, 1320] : [240, 180]).forEach((hz, i) => {
-      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .13;
-      o.frequency.value = hz; g.gain.setValueAtTime(.15, t); g.gain.exponentialRampToValueAtTime(.001, t + .22);
-      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .24);
-    });
-  } catch { /* sin sonido */ }
+/* El iPhone solo deja sonar a una web si el sonido se activa al tocar la pantalla. */
+function despertarAudio() {
+  try { audio ??= new (window.AudioContext || window.webkitAudioContext)(); if (audio.state !== 'running') audio.resume(); } catch { /* sin sonido */ }
+}
+function sonar(bien) {
+  despertarAudio();
+  try { zumbar(audio, bien ? VUELOS.bien : VUELOS.mal, audio.currentTime + .02); } catch { /* sin sonido */ }
 }
 /* iOS no deja vibrar a las webs, pero sí da el toque háptico de sus interruptores. */
 const toque = () => $('#haptico').click();
@@ -332,7 +351,7 @@ function aceptar(metodo) {
   const p = persona();
   if (p.pagado) return;
   p.pagado = Date.now(); p.metodo = metodo;
-  guardar(); cobro.fase = 'aceptado'; ir('cobro'); recienPagado = p.id; pitido(true); toque();
+  guardar(); cobro.fase = 'aceptado'; ir('cobro'); recienPagado = p.id; sonar(true); toque();
 }
 function presentar() {
   if (cobro.fase !== 'espera' || conSquare()) return;
@@ -340,7 +359,7 @@ function presentar() {
   cobro.fase = 'procesando'; ir('cobro');
   reloj = setTimeout(() => {
     if (!falla) return aceptar('presentacion');
-    rechazar = false; cobro.fase = 'rechazado'; ir('cobro'); pitido(false);
+    rechazar = false; cobro.fase = 'rechazado'; ir('cobro'); sonar(false);
   }, 1300);
 }
 function cobrarDirecto(concepto, total) {
@@ -509,6 +528,7 @@ const formularios = {
 };
 
 document.addEventListener('click', e => {
+  despertarAudio();
   const b = e.target.closest('[data-a]');
   if (b && !b.disabled) { if (e.isTrusted) toque(); acciones[b.dataset.a](b.dataset.id); }
   else if (e.target === $('#dialogo')) cerrar();
