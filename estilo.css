@@ -113,5 +113,5 @@ dialog, dialog form { gap: 12px; } dialog[open], dialog form { display: grid; } 
   #app { width: 430px; height: min(932px, 100dvh - 48px); border-radius: 40px; }
   dialog { margin: auto; }
 }
-@media (max-height: 700px) { main { padding-top: 16px; } .ondas { width: 116px; } .teclado { min-height: 208px; } .boton { min-height: 52px; } }
+@media (max-height: 700px) { main { padding-top: 16px; } .ondas { width: 96px; } .acercar { gap: 10px; padding: 0; } .teclado { min-height: 208px; } .boton { min-height: 52px; } }
 @media (prefers-reduced-motion: reduce) { *, ::after { animation: none !important; transition: none !important; } }

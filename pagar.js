@@ -1,5 +1,5 @@
 'use strict';
-/* Página que se abre en el móvil de quien paga al acercarlo a la etiqueta. */
+/* Página que se abre en el móvil de quien paga al recibir el enlace de cobro. */
 
 const mesa = new URLSearchParams(location.search).get('m') || '';
 const app = document.querySelector('#app');
@@ -13,15 +13,15 @@ const pantallas = {
     <p>${sinRed ? 'Comprueba tu conexión. Seguimos intentándolo.' : 'En cuanto te pidan el pago, aparecerá aquí.'}</p></div></main>`,
   listo: () => `<main class="fija">
     <p class="etiqueta centro">${esc(cobro.concepto)}</p>
-    <div class="medio"><h1>${esc(cobro.nombre)}, tu parte es</h1><p class="grande">${euros(cobro.importe)}</p><p>Pagas a ${esc(cobro.de)}</p></div>
+    <div class="medio"><h1>${cobro.nombre === 'Cliente' ? 'Total a pagar' : esc(cobro.nombre) + ', tu parte es'}</h1><p class="grande">${euros(cobro.importe)}</p><p>Pagas a ${esc(cobro.de)}</p></div>
     <button class="boton negro" id="pagar">Pagar ${euros(cobro.importe)}</button>${nota}</main>`,
   procesando: () => `<main class="fija"><div class="medio" role="status">${ondas('girando')}<h1>Procesando el pago</h1><p class="grande">${euros(cobro.importe)}</p></div></main>`,
   pagado: () => `<main class="amarilla aceptado" role="status"><div><h1>Pago aceptado</h1><p class="cara" aria-hidden="true">:)</p>
     <p class="grande">${euros(cobro.importe)}</p><p>Pagado a ${esc(cobro.de)}</p></div>${nota}</main>`,
-  rechazado: () => aviso('Pago rechazado', 'No se ha cobrado nada. Acerca el móvil otra vez para reintentarlo.'),
+  rechazado: () => aviso('Pago rechazado', 'No se ha cobrado nada. Pulsa el botón para volver a intentarlo.'),
   cerrado: () => aviso('Este cobro ya no está abierto', `Pide a ${esc(cobro.de)} que lo vuelva a abrir.`),
   error: () => aviso('No se ha podido confirmar el pago', 'Revisa tu conexión y mira en el otro móvil si aparece como pagado.'),
-  enlace: () => `<main class="fija"><div class="medio"><h1>Enlace no válido</h1><p>Vuelve a acercar el móvil a la etiqueta de ZumBi.</p></div></main>`
+  enlace: () => `<main class="fija"><div class="medio"><h1>Enlace no válido</h1><p>Pide que te vuelvan a pasar el cobro.</p></div></main>`
 };
 const aviso = (titulo, texto) => `<main class="fija" role="alert"><div class="medio"><h1>${titulo}</h1><p>${texto}</p></div>
   <button class="boton verde" id="otra">Buscar el cobro</button></main>`;
