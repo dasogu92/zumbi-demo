@@ -120,7 +120,7 @@ function panal(c) {
 const pantallas = {
   entrar: () => `<main class="entrar">
     <svg class="celdas" viewBox="0 0 300 250" aria-hidden="true">${[[104, 70], [196, 70], [58, 150], [150, 150], [242, 150]].map(([x, y], i) => `<polygon class="${i === 3 ? 'llena' : ''}" points="${hexagono(x, y, 48)}"/>`).join('')}
-      <g transform="translate(120 120) scale(2.5)">${TRAZOS.cobrar}</g></svg>
+      <g transform="translate(118.7 120) scale(2.5)">${TRAZOS.cobrar}</g></svg>
     <form data-f="entrar">
       ${logo}
       <h1>Tu iPhone cobra</h1>
@@ -202,7 +202,7 @@ const pantallas = {
       ${boton('Volver a intentarlo', 'reintentar')}${boton('Cobrar en efectivo', 'efectivo', 'texto')}</main>`;
     const lector = `<svg class="lector ${f}" viewBox="0 0 240 240" aria-hidden="true">
       <polygon class="onda" points="${hexagono(120, 120, 66)}"/><polygon class="onda dos" points="${hexagono(120, 120, 66)}"/>
-      <polygon class="nucleo" points="${hexagono(120, 120, 66)}"/><g transform="translate(83 81) scale(3.25)">${TRAZOS.cobrar}</g></svg>`;
+      <polygon class="nucleo" points="${hexagono(120, 120, 66)}"/><g transform="translate(79.3 81) scale(3.25)">${TRAZOS.cobrar}</g></svg>`;
     if (f === 'procesando') return barra('', quien) + `<main class="cobro" role="status"><div class="medio">${cifra}${lector}<h1>Procesando</h1></div></main>`;
     return barra(redondo('cerrar', 'verCuenta', 'Cerrar'), quien) + `<main class="cobro">
       ${conSquare()
