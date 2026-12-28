@@ -1,5 +1,5 @@
 // Guarda la app en el movil para que funcione sin cobertura. Subir la version al publicar cambios.
-const VERSION = 'zumbi-8';
+const VERSION = 'zumbi-9';
 const ARCHIVOS = ['./', 'index.html', 'estilo.css', 'gabarito.woff2', 'comun.js', 'qrcode.js', 'app.js', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARCHIVOS.map(a => new Request(a, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('zumbi-') && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())));

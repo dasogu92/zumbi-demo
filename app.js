@@ -5,8 +5,6 @@
 
 const CLAVE = 'zumbi-demo-1';
 const MAX_PERSONAS = 20, MAX_IMPORTE = 999999;
-const NOMBRES = ['Marta', 'Luis', 'Carmen', 'Pablo', 'Lucía', 'Javi', 'Elena', 'Diego', 'Sara', 'Hugo',
-  'Nuria', 'Iván', 'Paula', 'Óscar', 'Irene', 'Raúl', 'Alba', 'Mario', 'Clara'];
 const METODOS = { tarjeta: 'Tarjeta', presentacion: 'Presentación, sin cargo', efectivo: 'Efectivo', propia: 'Tu parte' };
 
 const aCentimos = t => {
@@ -39,6 +37,8 @@ if (!datos.v) datos.cuentas.forEach(c => c.gente.forEach(p => { if (p.metodo ===
 datos.v = 2;
 const guardar = () => escribir(CLAVE, datos);
 
+// Quien no tiene nombre escrito se llama «Usuario 1», «Usuario 2»… según su sitio en la lista.
+const llamar = p => p.yo ? 'Tú' : p.nombre.trim() || 'Usuario ' + (nueva.gente.filter(q => !q.yo).indexOf(p) + 1);
 const cobroNuevo = () => ({ directo: true, concepto: '', texto: '', total: 0 });
 let nueva = cobroNuevo(); // lo que se está escribiendo
 let vista = datos.usuario ? 'importe' : 'entrar';
@@ -99,7 +99,7 @@ function panal(c) {
   const ancho = W * cols, alto = Math.max(...sitios.map(s => s[1])) + R + 3;
   const celdas = c.gente.map((p, i) => {
     const [x, y] = sitios[i], puntos = hexagono(x, y, R);
-    const nombre = p.nombre.length > 9 ? p.nombre.slice(0, 8) + '…' : p.nombre;
+    const nombre = p.nombre.length > 10 ? p.nombre.slice(0, 9) + '…' : p.nombre;
     const estado = p.pagado ? 'pagado' : 'pendiente';
     return `<g class="celda ${estado} ${recienPagado === p.id ? 'nueva' : ''}" ${p.pagado ? 'role="img"' : `role="button" tabindex="0" data-a="cobrar" data-id="${p.id}"`}
       aria-label="${esc(p.nombre)}, ${euros(p.importe)}, ${estado}">
@@ -167,8 +167,8 @@ const pantallas = {
         <li><label class="interruptor"><span>Mi parte está incluida</span><input type="checkbox" data-c="conmigo" ${nueva.conmigo ? 'checked' : ''}></label></li>
       </ul>
       <ul class="grupo">${nueva.gente.map((p, i) => `<li>
-        ${p.yo ? '<span>Tú</span>' : `<input data-i="nombre" data-id="${p.id}" value="${esc(p.nombre)}" maxlength="16" aria-label="Nombre de la persona ${i + 1}" autocomplete="off">`}
-        <button class="parte ${p.fijo != null ? 'fijo' : ''}" data-a="ajustar" data-id="${p.id}" aria-label="Cambiar el importe de ${esc(p.nombre)}">${euros(Math.max(0, partes[i]))}</button></li>`).join('')}</ul>
+        ${p.yo ? '<span>Tú</span>' : `<input data-i="nombre" data-id="${p.id}" value="${esc(p.nombre)}" placeholder="${llamar(p)}" maxlength="16" aria-label="Nombre de ${llamar(p)}" autocomplete="off">`}
+        <button class="parte ${p.fijo != null ? 'fijo' : ''}" data-a="ajustar" data-id="${p.id}" aria-label="Cambiar el importe de ${esc(llamar(p))}">${euros(Math.max(0, partes[i]))}</button></li>`).join('')}</ul>
       ${valido ? '<p class="pie-grupo">Toca un importe si alguien paga más o menos</p>'
         : `<p class="pie-grupo aviso" role="alert">${resto < 0 ? `Los importes suman ${euros(-resto)} de más` : `Quedan ${euros(resto)} sin repartir`}</p>`}
       <div class="abajo">${boton('Empezar a cobrar', 'crear', 'miel', valido ? '' : 'disabled')}</div>
@@ -381,7 +381,7 @@ const acciones = {
   atras, tecla, cerrar,
   directo: () => { nueva = cobroNuevo(); abierta = null; ir('importe'); },
   nueva: () => {
-    nueva = { ...cobroNuevo(), directo: false, conmigo: true, gente: ['Tú', 'Marta', 'Luis', 'Carmen'].map((nombre, i) => ({ id: i, nombre, yo: i === 0, fijo: null })) };
+    nueva = { ...cobroNuevo(), directo: false, conmigo: true, gente: [0, 1, 2, 3].map(i => ({ id: i, nombre: '', yo: i === 0, fijo: null })) };
     abierta = null; ir('importe');
   },
   actividad: () => ir('actividad'),
@@ -396,18 +396,17 @@ const acciones = {
   repetir: () => {
     const c = cuenta();
     if (c.directo) return cobrarDirecto(c.concepto, c.total);
-    nueva = { directo: false, concepto: c.concepto, texto: aTexto(c.total), total: c.total, conmigo: c.gente[0].yo, gente: c.gente.map((p, i) => ({ id: i, nombre: p.nombre, yo: p.yo, fijo: null })) };
+    nueva = { directo: false, concepto: c.concepto, texto: aTexto(c.total), total: c.total, conmigo: c.gente[0].yo, gente: c.gente.map((p, i) => ({ id: i, nombre: p.yo || /^Usuario \d+$/.test(p.nombre) ? '' : p.nombre, yo: p.yo, fijo: null })) };
     ir('personas');
   },
   mas: () => {
-    const usados = nueva.gente.map(p => p.nombre), id = Math.max(...nueva.gente.map(p => p.id)) + 1;
-    nueva.gente.push({ id, nombre: NOMBRES.find(n => !usados.includes(n)) || 'Persona ' + (nueva.gente.length + 1), yo: false, fijo: null });
+    nueva.gente.push({ id: Math.max(...nueva.gente.map(p => p.id)) + 1, nombre: '', yo: false, fijo: null });
     pintar();
   },
   menos: () => { if (nueva.gente.length > 2) { nueva.gente.pop(); pintar(); } },
   ajustar: id => {
     const i = nueva.gente.findIndex(p => p.id === +id), p = nueva.gente[i], actual = Math.max(0, repartir(nueva.total, nueva.gente).partes[i]);
-    hoja(p.yo ? 'Tu parte' : 'Parte de ' + esc(p.nombre), `<form data-f="ajustar" data-id="${p.id}">
+    hoja(p.yo ? 'Tu parte' : 'Parte de ' + esc(llamar(p)), `<form data-f="ajustar" data-id="${p.id}">
       <input name="parte" aria-label="Importe en euros" inputmode="decimal" value="${(actual / 100).toFixed(2).replace('.', ',')}" autocomplete="off">
       <p class="aviso" id="error" role="alert" hidden></p><button class="boton miel">Guardar</button>
       ${p.fijo != null ? boton('Volver a partes iguales', 'igualar', 'texto', `type="button" data-id="${p.id}"`) : ''}</form>`);
@@ -421,7 +420,7 @@ const acciones = {
     const c = {
       id: 'c' + ahora, concepto: nueva.concepto.trim() || 'Gasto compartido', total: nueva.total, creada: ahora,
       gente: nueva.gente.map((p, i) => ({
-        id: p.id, nombre: p.nombre.trim() || 'Persona ' + (i + 1), yo: p.yo, importe: partes[i],
+        id: p.id, nombre: llamar(p), yo: p.yo, importe: partes[i],
         pagado: p.yo || partes[i] === 0 ? ahora : null, metodo: p.yo ? 'propia' : partes[i] === 0 ? 'efectivo' : null
       }))
     };
@@ -504,9 +503,7 @@ document.addEventListener('change', e => {
   const c = e.target.dataset.c;
   if (c === 'rechazar') { rechazar = e.target.checked; if (remoto) ir('cobro'); }
   if (c === 'conmigo') {
-    const p = nueva.gente[0];
-    p.yo = nueva.conmigo = e.target.checked;
-    p.nombre = p.yo ? 'Tú' : NOMBRES.find(n => !nueva.gente.some(q => q.nombre === n)) || 'Persona 1';
+    nueva.gente[0].yo = nueva.conmigo = e.target.checked;
     pintar();
   }
 });
