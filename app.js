@@ -1,18 +1,18 @@
 'use strict';
-/* ZumBi, demo. Todos los importes van en céntimos. No se conecta a ningún banco ni pasarela. */
+/* ZumBi. Todos los importes van en céntimos.
+   Con Square conectado, el cobro con tarjeta es real y lo hace la app Square en este mismo iPhone.
+   Sin Square, la app está en modo presentación: el cobro con tarjeta no mueve dinero. */
 
 const CLAVE = 'zumbi-demo-1';
-const MAX_PERSONAS = 20;
+const MAX_PERSONAS = 20, MAX_IMPORTE = 999999;
 const NOMBRES = ['Marta', 'Luis', 'Carmen', 'Pablo', 'Lucía', 'Javi', 'Elena', 'Diego', 'Sara', 'Hugo',
   'Nuria', 'Iván', 'Paula', 'Óscar', 'Irene', 'Raúl', 'Alba', 'Mario', 'Clara'];
-const METODOS = { tarjeta: 'Tarjeta o móvil', bizum: 'Bizum', efectivo: 'Efectivo', propia: 'Tu parte' };
-
-/* ---------- Dinero ---------- */
+const METODOS = { tarjeta: 'Tarjeta', presentacion: 'Presentación, sin cargo', efectivo: 'Efectivo', propia: 'Tu parte' };
 
 const aCentimos = t => {
   t = String(t).trim().replace(/\s|€/g, '');
   if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
-  return /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(parseFloat(t) * 100) : null;
+  return /^\d+(\.\d{0,2})?$/.test(t) ? Math.round(parseFloat(t) * 100) : null;
 };
 
 /* Reparte el total. Quien tiene importe fijo lo mantiene; el resto se divide a partes iguales
@@ -28,45 +28,33 @@ function repartir(total, gente) {
 
 /* ---------- Estado ---------- */
 
-const ejemplo = () => {
-  const dia = 864e5, hoy = Date.now();
-  const hecha = (concepto, total, nombres, antes, metodos) => {
-    const gente = nombres.map((nombre, i) => ({ id: i, nombre, yo: i === 0 }));
-    const { partes } = repartir(total, gente);
-    return {
-      id: 'ej' + antes, concepto, total, creada: hoy - antes * dia,
-      gente: gente.map((p, i) => ({ ...p, importe: partes[i], pagado: hoy - antes * dia + i * 4e4, metodo: i ? metodos[i % metodos.length] : 'propia' }))
-    };
-  };
-  return [
-    hecha('Cena de equipo', 18640, ['Tú', 'Marta', 'Luis', 'Carmen', 'Pablo', 'Lucía'], 3, ['tarjeta', 'bizum', 'tarjeta']),
-    hecha('Regalo de Elena', 7500, ['Tú', 'Javi', 'Sara', 'Diego'], 12, ['bizum', 'tarjeta'])
-  ];
-};
+const leer = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const escribir = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* modo privado */ } };
 
-let datos;
-try { datos = JSON.parse(localStorage.getItem(CLAVE)); } catch { datos = null; }
-if (!datos || !Array.isArray(datos.cuentas)) datos = { usuario: '', cuentas: ejemplo() };
-const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(datos)); } catch { /* modo privado */ } };
+let datos = leer(CLAVE);
+if (!Array.isArray(datos?.cuentas)) datos = { usuario: '', cuentas: [] };
+datos.cuentas = datos.cuentas.filter(c => !String(c.id).startsWith('ej'));
+// Los cobros con tarjeta anteriores a Square no movieron dinero.
+if (!datos.v) datos.cuentas.forEach(c => c.gente.forEach(p => { if (p.metodo === 'tarjeta' || p.metodo === 'bizum') p.metodo = 'presentacion'; }));
+datos.v = 2;
+const guardar = () => escribir(CLAVE, datos);
 
-let vista = datos.usuario ? 'inicio' : 'entrar';
-let nueva = null;        // cuenta que se está creando
-let abierta = null;      // id de la cuenta abierta
-let cobro = null;        // { pid, metodo, fase }
-let recienPagado = null; // celda que debe animarse
-let rechazar = false;    // el próximo pago con tarjeta falla
+const cobroNuevo = () => ({ directo: true, concepto: '', texto: '', total: 0 });
+let nueva = cobroNuevo(); // lo que se está escribiendo
+let vista = datos.usuario ? 'importe' : 'entrar';
+let abierta = null;       // id de la cuenta abierta
+let cobro = null;         // { pid, metodo, fase }
+let recienPagado = null;  // celda que debe animarse
+let rechazar = false;     // solo en modo presentación
 let reloj = 0;
 
+const conSquare = () => !!datos.square;
 const cuenta = () => datos.cuentas.find(c => c.id === abierta);
 const persona = () => cuenta().gente.find(p => p.id === cobro.pid);
 const pendientes = c => c.gente.filter(p => !p.pagado);
-const suma = (lista) => lista.reduce((s, p) => s + p.importe, 0);
+const suma = lista => lista.reduce((s, p) => s + p.importe, 0);
 const ajenos = c => c.gente.filter(p => !p.yo);
 const cobrado = c => suma(ajenos(c).filter(p => p.pagado));
-const borrador = (concepto = '', total = 0, nombres = ['Tú', 'Marta', 'Luis', 'Carmen'], yo = true) => ({
-  concepto, total, conmigo: yo,
-  gente: nombres.map((nombre, i) => ({ id: i, nombre, yo: yo && i === 0, fijo: null }))
-});
 
 /* ---------- Piezas ---------- */
 
@@ -74,13 +62,28 @@ const $ = s => document.querySelector(s);
 const fecha = t => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' });
 const hora = t => new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 const logo = '<svg class="logo" viewBox="0 0 213.3 40.9" role="img" aria-label="ZumBi"><use href="#logo"/></svg>';
-const boton = (texto, accion, clase = 'verde', extra = '') => `<button class="boton ${clase}" data-a="${accion}" ${extra}>${texto}</button>`;
+const TRAZOS = {
+  cobrar: '<path d="M6 8.3a7.6 7.6 0 0 1 0 7.4M9.5 6.2a11.7 11.7 0 0 1 0 11.6M13 4.1a16 16 0 0 1 0 15.8M16.4 2a20.2 20.2 0 0 1 0 20"/>',
+  dividir: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 4.3a4 4 0 0 1 0 7.4M22 21v-1a6 6 0 0 0-4-5.6"/>',
+  actividad: '<circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l3.5 2"/>',
+  ajustes: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>',
+  atras: '<path d="M15 4l-8 8 8 8"/>', cerrar: '<path d="M6 6l12 12M18 6L6 18"/>', sigue: '<path d="M9 6l6 6-6 6"/>',
+  borrar: '<path d="M8.5 5H21v14H8.5L2.5 12zM11.5 9.5l5 5m0-5l-5 5"/>'
+};
+const icono = n => `<svg class="icono" viewBox="0 0 24 24" aria-hidden="true">${TRAZOS[n]}</svg>`;
+const boton = (texto, accion, clase = 'miel', extra = '') => `<button class="boton ${clase}" data-a="${accion}" ${extra}>${texto}</button>`;
+const redondo = (nombre, accion, etiqueta) => `<button class="redondo" data-a="${accion}" aria-label="${etiqueta}">${icono(nombre)}</button>`;
+const barra = (izq, centro, der = '') => `<header class="barra"><span>${izq}</span><b>${centro}</b><span>${der}</span></header>`;
+const pestanas = () => `<nav class="pestanas">${[['directo', 'cobrar', 'Cobrar', vista === 'importe' && nueva.directo], ['nueva', 'dividir', 'Dividir', vista === 'importe' && !nueva.directo],
+  ['actividad', 'actividad', 'Actividad', vista === 'actividad']].map(([a, i, t, activa]) =>
+  `<button data-a="${a}" ${activa ? 'aria-current="page"' : ''}>${icono(i)}<span>${t}</span></button>`).join('')}</nav>`;
 
-const cabecera = atras => `<header class="barra">
-  ${atras ? '<button class="redondo" data-a="atras" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>' : logo}
-  ${atras ? logo : ''}
-  <button class="redondo" data-a="menu" aria-label="Menú"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
-</header>`;
+/* Lo que se ve mientras se teclea: respeta la coma y los decimales a medio escribir. */
+function tecleado() {
+  const [e, d] = (nueva.texto || '0').split(',');
+  return e.replace(/\B(?=(\d{3})+$)/g, '.') + (d == null ? '' : ',' + d) + '<small>€</small>';
+}
+const cuerpoImporte = () => nueva.texto.length > 6 ? 'largo' : '';
 
 /* El panal: filas alternas de n y n-1 celdas, como en el símbolo del logo. */
 function panal(c) {
@@ -115,191 +118,184 @@ function panal(c) {
 /* ---------- Pantallas ---------- */
 
 const pantallas = {
-  entrar: () => `<main class="amarilla entrar">
-    ${logo}
+  entrar: () => `<main class="entrar">
+    <svg class="celdas" viewBox="0 0 300 250" aria-hidden="true">${[[104, 70], [196, 70], [58, 150], [150, 150], [242, 150]].map(([x, y], i) => `<polygon class="${i === 3 ? 'llena' : ''}" points="${hexagono(x, y, 48)}"/>`).join('')}
+      <g transform="translate(120 120) scale(2.5)">${TRAZOS.cobrar}</g></svg>
     <form data-f="entrar">
-      <h1>Paga uno.<br>Cobra a todos.</h1>
-      <label for="usuario">Tu nombre</label>
-      <input id="usuario" name="usuario" autocomplete="given-name" maxlength="20" required>
-      <button class="boton negro">Entrar</button>
+      ${logo}
+      <h1>Tu iPhone cobra</h1>
+      <input name="usuario" aria-label="Tu nombre o el de tu negocio" placeholder="Tu nombre o el de tu negocio" autocomplete="organization" maxlength="20" required>
+      <button class="boton miel">Empezar</button>
+      ${navigator.standalone === false ? '<p class="pista">Para tenerla como app: Compartir, Añadir a pantalla de inicio</p>' : ''}
     </form>
-    <p class="nota">${navigator.standalone === false ? 'Para instalarla: Compartir y «Añadir a pantalla de inicio».<br>' : ''}Demo. No se hace ningún cargo real.</p>
   </main>`,
 
-  inicio: () => {
-    const curso = datos.cuentas.filter(c => pendientes(c).length);
-    const hechas = datos.cuentas.filter(c => !pendientes(c).length);
-    const falta = curso.reduce((s, c) => s + suma(pendientes(c)), 0);
-    const fila = c => `<li><button class="fila" data-a="abrir" data-id="${esc(c.id)}">
+  importe: () => barra(nueva.directo ? logo : '', nueva.directo ? '' : 'Dividir un gasto', redondo('ajustes', 'ajustes', 'Ajustes')) + `<main class="importe">
+    <div class="cifra">
+      <p class="enorme ${cuerpoImporte()} ${nueva.total ? '' : 'vacia'}" id="importe" aria-live="polite">${tecleado()}</p>
+      <button class="concepto" data-a="concepto">${esc(nueva.concepto || 'Añadir concepto')}</button>
+    </div>
+    <div class="teclado">
+      ${['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0'].map(t => `<button data-a="tecla" data-id="${t}" ${t === ',' ? 'aria-label="Coma"' : ''}>${t}</button>`).join('')}
+      <button data-a="tecla" data-id="borrar" aria-label="Borrar">${icono('borrar')}</button>
+    </div>
+    ${boton(nueva.directo ? 'Cobrar' : 'Continuar', 'seguir', 'miel', nueva.total ? '' : 'disabled')}
+  </main>` + pestanas(),
+
+  actividad: () => {
+    const curso = datos.cuentas.filter(c => pendientes(c).length), hechas = datos.cuentas.filter(c => !pendientes(c).length);
+    const hoy = new Date().toDateString();
+    const pagos = datos.cuentas.flatMap(ajenos).filter(p => p.pagado && new Date(p.pagado).toDateString() === hoy);
+    const fila = c => `<li><button data-a="abrir" data-id="${esc(c.id)}">
       <span><b>${esc(c.concepto)}</b><small>${fecha(c.creada)}, ${c.directo ? hora(c.creada) : c.gente.length + ' personas'}</small></span>
-      <span class="der"><b>${euros(c.total)}</b><small>${pendientes(c).length ? 'Faltan ' + euros(suma(pendientes(c))) : 'Cobrado'}</small></span>
-    </button></li>`;
-    return cabecera() + `<main>
-      <p class="saludo">Hola, ${esc(datos.usuario)}</p>
-      <p class="etiqueta">Te deben</p>
-      <p class="grande">${euros(falta)}</p>
-      <div class="acciones">
-        ${boton('Cobrar un importe', 'directo')}
-        ${boton('Dividir un gasto', 'nueva', 'turquesa')}
-        ${datos.cuentas.length ? boton(`Repetir último, ${euros(datos.cuentas[0].total)}`, 'repetir', 'gris') : ''}
-      </div>
-      ${curso.length ? `<h2>En curso</h2><ul class="lista">${curso.map(fila).join('')}</ul>` : ''}
-      ${hechas.length ? `<h2>Historial</h2><ul class="lista">${hechas.map(fila).join('')}</ul>` : ''}
-    </main>`;
+      <span class="der"><b>${euros(c.total)}</b>${pendientes(c).length ? `<small>Faltan ${euros(suma(pendientes(c)))}</small>` : ''}</span>${icono('sigue')}</button></li>`;
+    return barra('', '', redondo('ajustes', 'ajustes', 'Ajustes')) + `<main>
+      <h1 class="titulo">Actividad</h1>
+      <p class="gris">Cobrado hoy</p><p class="enorme largo izq">${euros(suma(pagos)).replace(' €', '<small>€</small>')}</p>
+      ${curso.length ? `<h2>Por cobrar</h2><ul class="grupo">${curso.map(fila).join('')}</ul>` : ''}
+      ${hechas.length ? `<h2>Cobrados</h2><ul class="grupo">${hechas.map(fila).join('')}</ul>` : ''}
+      ${datos.cuentas.length ? '' : '<p class="nada">Aquí verás tus cobros</p>'}
+    </main>` + pestanas();
   },
 
-  importe: () => cabecera(true) + `<main class="fija">
-    <label class="etiqueta" for="concepto">${nueva.directo ? 'Concepto (opcional)' : '¿Qué habéis pagado?'}</label>
-    <input id="concepto" data-i="concepto" maxlength="28" placeholder="${nueva.directo ? 'Café, clase, entrada…' : 'Cena, taxi, regalo…'}" value="${esc(nueva.concepto)}" autocomplete="off">
-    <p class="etiqueta centro">Introduce el importe</p>
-    <p class="grande centro" id="importe" aria-live="polite">${euros(nueva.total)}</p>
-    <div class="teclado">
-      ${['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0'].map(t => `<button data-a="tecla" data-id="${t}">${t}</button>`).join('')}
-      <button data-a="tecla" data-id="borrar" aria-label="Borrar"><svg viewBox="0 0 24 24"><path d="M9 6h11v12H9l-6-6zM12 10l4 4m0-4l-4 4"/></svg></button>
-    </div>
-    ${boton(nueva.directo ? 'Cobrar' : 'Aceptar', 'aPersonas', 'verde', nueva.total ? '' : 'disabled')}
-  </main>`,
-
   personas: () => {
-    const { partes, valido, resto } = repartir(nueva.total, nueva.gente);
-    const n = nueva.gente.length;
-    return cabecera(true) + `<main>
-      <p class="etiqueta">${esc(nueva.concepto || 'Gasto compartido')}</p>
-      <p class="grande">${euros(nueva.total)}</p>
-      <div class="contador">
-        <span>Personas</span>
-        <button data-a="menos" aria-label="Quitar una persona" ${n <= 2 ? 'disabled' : ''}>−</button>
-        <b aria-live="polite">${n}</b>
-        <button data-a="mas" aria-label="Añadir una persona" ${n >= MAX_PERSONAS ? 'disabled' : ''}>+</button>
-      </div>
-      <label class="interruptor"><span>Mi parte está incluida</span><input type="checkbox" data-c="conmigo" ${nueva.conmigo ? 'checked' : ''}></label>
-      <ul class="lista personas">${nueva.gente.map((p, i) => `<li>
-        ${p.yo ? '<span class="yo">Tú</span>' : `<input data-i="nombre" data-id="${p.id}" value="${esc(p.nombre)}" maxlength="16" aria-label="Nombre de la persona ${i + 1}" autocomplete="off">`}
-        <button class="parte ${p.fijo != null ? 'fijo' : ''}" data-a="ajustar" data-id="${p.id}" aria-label="Cambiar el importe de ${esc(p.nombre)}">${euros(Math.max(0, partes[i]))}</button>
-      </li>`).join('')}</ul>
-      <p class="nota">Toca un nombre o un importe para cambiarlo. El resto se recalcula solo.</p>
-      ${valido ? '' : `<p class="aviso" role="alert">${resto < 0 ? `Los importes suman ${euros(-resto)} de más.` : `Quedan ${euros(resto)} sin repartir bien.`} Cambia algún importe para continuar.</p>`}
-      <div class="pie">${boton('Empezar a cobrar', 'crear', 'verde', valido ? '' : 'disabled')}</div>
+    const { partes, valido, resto } = repartir(nueva.total, nueva.gente), n = nueva.gente.length;
+    return barra(redondo('atras', 'atras', 'Volver'), esc(nueva.concepto || 'Gasto compartido')) + `<main>
+      <p class="enorme">${euros(nueva.total).replace(' €', '<small>€</small>')}</p>
+      <ul class="grupo">
+        <li><span>Personas</span><span class="pasos"><button data-a="menos" aria-label="Quitar una persona" ${n <= 2 ? 'disabled' : ''}>−</button><b aria-live="polite">${n}</b><button data-a="mas" aria-label="Añadir una persona" ${n >= MAX_PERSONAS ? 'disabled' : ''}>+</button></span></li>
+        <li><label class="interruptor"><span>Mi parte está incluida</span><input type="checkbox" data-c="conmigo" ${nueva.conmigo ? 'checked' : ''}></label></li>
+      </ul>
+      <ul class="grupo">${nueva.gente.map((p, i) => `<li>
+        ${p.yo ? '<span>Tú</span>' : `<input data-i="nombre" data-id="${p.id}" value="${esc(p.nombre)}" maxlength="16" aria-label="Nombre de la persona ${i + 1}" autocomplete="off">`}
+        <button class="parte ${p.fijo != null ? 'fijo' : ''}" data-a="ajustar" data-id="${p.id}" aria-label="Cambiar el importe de ${esc(p.nombre)}">${euros(Math.max(0, partes[i]))}</button></li>`).join('')}</ul>
+      ${valido ? '<p class="pie-grupo">Toca un importe si alguien paga más o menos</p>'
+        : `<p class="pie-grupo aviso" role="alert">${resto < 0 ? `Los importes suman ${euros(-resto)} de más` : `Quedan ${euros(resto)} sin repartir`}</p>`}
+      <div class="abajo">${boton('Empezar a cobrar', 'crear', 'miel', valido ? '' : 'disabled')}</div>
     </main>`;
   },
 
   cuenta: () => {
-    const c = cuenta(), faltan = pendientes(c), total = suma(ajenos(c));
-    return cabecera(true) + `<main>
-      <p class="etiqueta">${esc(c.concepto)}</p>
-      <p class="grande">${euros(cobrado(c))}</p>
-      <p class="sub">cobrados de ${euros(total)}</p>
+    const c = cuenta(), faltan = pendientes(c);
+    return barra(redondo('atras', 'atras', 'Volver'), esc(c.concepto), redondo('ajustes', 'opciones', 'Opciones del gasto')) + `<main>
+      <p class="enorme">${euros(cobrado(c)).replace(' €', '<small>€</small>')}</p>
+      <p class="gris centro">de ${euros(suma(ajenos(c)))}</p>
       ${panal(c)}
-      <div class="pie">${faltan.length
-        ? boton(`Cobrar a ${esc(faltan[0].nombre)}`, 'cobrar', 'verde', `data-id="${faltan[0].id}"`)
-        : boton('Ver el recibo', 'recibo')}</div>
+      <div class="abajo">${faltan.length ? boton(`Cobrar a ${esc(faltan[0].nombre)}`, 'cobrar', 'miel', `data-id="${faltan[0].id}"`) : boton('Ver el recibo', 'recibo')}</div>
     </main>`;
   },
 
   cobro: () => {
     const p = persona(), f = cobro.fase, directo = cuenta().directo;
+    const cifra = `<p class="enorme">${euros(p.importe).replace(' €', '<small>€</small>')}</p>`;
     if (f === 'aceptado') {
       const sig = pendientes(cuenta())[0];
-      return `<main class="amarilla aceptado" role="status">
-        <div><h1>Pago aceptado</h1><p class="cara" aria-hidden="true">:)</p>
-        <p class="grande">${euros(p.importe)}</p><p>${directo ? METODOS[p.metodo] : `${esc(p.nombre)}, ${METODOS[p.metodo].toLowerCase()}`}</p></div>
-        <div class="acciones">
-          ${directo ? boton('Nuevo cobro', 'directo', 'negro') + boton(`Repetir ${euros(p.importe)}`, 'repetirEste', 'linea') + boton('Ver el recibo', 'recibo', 'linea')
-            : sig ? boton(`Cobrar a ${esc(sig.nombre)}`, 'cobrar', 'negro', `data-id="${sig.id}"`) + boton('Ver el panal', 'verCuenta', 'linea')
-                : boton('Todo cobrado, ver el recibo', 'recibo', 'negro')}
-        </div></main>`;
+      return `<main class="aceptado" role="status">
+        <div class="medio"><p class="cara" aria-hidden="true">:)</p><h1>Pago aceptado</h1>${cifra}${directo ? '' : `<p>${esc(p.nombre)}</p>`}</div>
+        ${directo ? boton('Nuevo cobro', 'directo', 'tinta') + boton('Ver el recibo', 'recibo', 'texto')
+          : sig ? boton(`Cobrar a ${esc(sig.nombre)}`, 'cobrar', 'tinta', `data-id="${sig.id}"`) + boton('Ver el panal', 'verCuenta', 'texto')
+          : boton('Ver el recibo', 'recibo', 'tinta')}</main>`;
     }
-    if (f === 'rechazado') return cabecera(true) + `<main class="fija" role="alert">
-      <div class="medio"><h1>Pago rechazado</h1><p>La tarjeta ${directo ? '' : `de ${esc(p.nombre)} `}no ha autorizado ${euros(p.importe)}. No se ha cobrado nada.</p></div>
-      <div class="acciones">${boton('Volver a intentarlo', 'reintentar')}${boton('Cobrar con Bizum', 'metodo', 'turquesa', 'data-id="bizum"')}</div></main>`;
-    if (f === 'procesando') return cabecera() + `<main class="fija" role="status">
-      <div class="medio">${ondas('girando')}<h1>${cobro.metodo === 'bizum' ? `Esperando a que ${directo ? 'el cliente' : esc(p.nombre)} acepte` : 'Procesando el pago'}</h1><p class="grande">${euros(p.importe)}</p></div></main>`;
-
-    const pestanas = `<div class="pestanas" role="group" aria-label="Forma de pago">${['tarjeta', 'bizum', 'efectivo'].map(m =>
-      `<button data-a="metodo" data-id="${m}" aria-pressed="${cobro.metodo === m}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div>`;
-    const cuerpo = {
-      tarjeta: () => `<button class="acercar" data-a="acercar">
-          ${ondas('')}<span>Acerca tu tarjeta o móvil a la parte trasera de este teléfono</span></button>
-        ${RED.url ? '<p class="centro" id="senal" role="status">Conectando…</p>' : ''}
-        ${RED.url && navigator.share ? boton('Pasar el cobro a otro móvil', 'pasar', 'turquesa') : ''}
-        <p class="nota centro">Demo: toca el hexágono para simular.</p>`,
-      bizum: () => `<form data-f="bizum" class="medio"><label for="tel">Teléfono ${directo ? 'del cliente' : `de ${esc(p.nombre)}`}</label>
-        <input id="tel" name="tel" inputmode="tel" value="600 000 000" autocomplete="off">
-        <p class="aviso" id="errorTel" role="alert" hidden>Escribe un móvil español de 9 cifras.</p>
-        <button class="boton verde">Pedir ${euros(p.importe)}</button>
-        <p class="nota">Demo: no se envía ninguna solicitud.</p></form>`,
-      efectivo: () => `<div class="medio"><p>${directo ? 'Anota que te han pagado en mano.' : `Anota que ${esc(p.nombre)} te ha dado su parte en mano.`}</p>${boton('Marcar como pagado', 'efectivo')}</div>`
-    }[cobro.metodo]();
-    return cabecera(true) + `<main class="fija">
-      <p class="etiqueta centro">${directo ? esc(cuenta().concepto) : esc(p.nombre) + ' paga'}</p><p class="grande centro">${euros(p.importe)}</p>
-      ${pestanas}${cuerpo}${boton('Cancelar', 'verCuenta', 'gris')}</main>`;
+    const quien = directo ? esc(cuenta().concepto) : esc(p.nombre);
+    if (f === 'rechazado') return barra(redondo('cerrar', 'verCuenta', 'Cerrar'), quien) + `<main class="cobro" role="alert">
+      <div class="medio">${cifra}<h1>Tarjeta rechazada</h1><p class="gris">No se ha cobrado nada</p></div>
+      ${boton('Volver a intentarlo', 'reintentar')}${boton('Cobrar en efectivo', 'efectivo', 'texto')}</main>`;
+    const lector = `<svg class="lector ${f}" viewBox="0 0 240 240" aria-hidden="true">
+      <polygon class="onda" points="${hexagono(120, 120, 66)}"/><polygon class="onda dos" points="${hexagono(120, 120, 66)}"/>
+      <polygon class="nucleo" points="${hexagono(120, 120, 66)}"/><g transform="translate(83 81) scale(3.25)">${TRAZOS.cobrar}</g></svg>`;
+    if (f === 'procesando') return barra('', quien) + `<main class="cobro" role="status"><div class="medio">${cifra}${lector}<h1>Procesando</h1></div></main>`;
+    return barra(redondo('cerrar', 'verCuenta', 'Cerrar'), quien) + `<main class="cobro">
+      ${conSquare()
+        ? `<div class="medio">${cifra}${lector}<h1 id="senal" role="status">Conectando</h1></div>
+           ${boton('Cobrar con tarjeta', 'square', 'miel', 'id="listo" disabled')}`
+        : `<button class="medio" data-a="acercar">${cifra}${lector}<h1 id="senal" role="status">Acerca la tarjeta o el móvil</h1></button>`}
+      ${boton('Cobrar en efectivo', 'efectivo', 'texto')}</main>`;
   },
 
   recibo: () => {
     const c = cuenta();
-    return cabecera(true) + `<main>
-      <h1>${esc(c.concepto)}</h1><p class="sub">${fecha(c.creada)}</p>
-      <p class="grande">${euros(c.total)}</p>
-      <ul class="lista recibo">${c.gente.map(p => `<li><span><b>${esc(p.nombre)}</b><small>${METODOS[p.metodo]}${p.yo ? '' : ', ' + hora(p.pagado)}</small></span><b>${euros(p.importe)}</b></li>`).join('')}</ul>
-      <p class="nota">Recibo de demostración, sin validez como justificante.</p>
-      <div class="pie acciones">${boton('Compartir recibo', 'compartir')}${boton('Volver al inicio', 'inicio', 'turquesa')}</div>
+    return barra(redondo('cerrar', 'actividad', 'Cerrar'), 'Recibo') + `<main>
+      <article class="ticket">${logo}<h1>${esc(c.concepto)}</h1><p>${fecha(c.creada)}, ${hora(c.creada)}</p>
+        <ul>${c.gente.map(p => `<li><span>${esc(p.nombre)}<small>${METODOS[p.metodo]}</small></span><b>${euros(p.importe)}</b></li>`).join('')}</ul>
+        <p class="total"><span>Total</span><b>${euros(c.total)}</b></p></article>
+      <div class="abajo">${boton('Compartir recibo', 'compartir')}${boton(c.directo ? 'Repetir cobro' : 'Repetir gasto', 'repetir', 'texto')}</div>
     </main>`;
   }
 };
 
 function pintar(arriba) {
-  $('#app').innerHTML = pantallas[vista]();
-  $('#app').dataset.vista = vista;
-  if (arriba) $('#app').scrollTop = 0;
+  const app = $('#app'), y = app.querySelector('main')?.scrollTop || 0, misma = app.dataset.vista === vista;
+  app.innerHTML = pantallas[vista]();
+  app.dataset.vista = vista; app.dataset.entra = arriba && !misma ? 'si' : '';
+  if (!arriba) app.querySelector('main').scrollTop = y;
 }
 function ir(v) {
   clearTimeout(reloj); soltar();
+  // Un cobro directo sin pagar no se guarda: al cerrarlo se vuelve al teclado con el mismo importe.
   if (v !== 'cobro' && cuenta()?.directo && pendientes(cuenta()).length) {
-    datos.cuentas = datos.cuentas.filter(c => c.id !== abierta); abierta = null; v = 'inicio';
+    const c = cuenta();
+    nueva = { directo: true, concepto: c.concepto === 'Cobro' ? '' : c.concepto, texto: aTexto(c.total), total: c.total };
+    datos.cuentas = datos.cuentas.filter(x => x !== c); abierta = null; v = 'importe';
   }
   vista = v; pintar(true); recienPagado = null;
-  if (v === 'cobro' && cobro.fase === 'espera' && cobro.metodo === 'tarjeta') escuchar();
+  if (v === 'cobro' && cobro.fase === 'espera') escuchar();
 }
+const aTexto = c => (c % 100 ? (c / 100).toFixed(2).replace(/0$/, '') : String(c / 100)).replace('.', ',');
 
-/* ---------- Conexión con el otro móvil ---------- */
+/* ---------- Conexión: otro móvil o Square avisan de que el cobro está pagado ---------- */
 
-/* El código identifica este móvil en el enlace de cobro y no cambia aunque se reinicie la demo. */
 const azar = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => 'abcdefghijklmnopqrstuvwxyz234567'[b % 32]).join('');
-let mesa;
-try { mesa = JSON.parse(localStorage.getItem('zumbi-mesa')); } catch { /* sin almacenamiento */ }
-if (!mesa) {
-  mesa = { codigo: azar(10), secreto: azar(32) };
-  try { localStorage.setItem('zumbi-mesa', JSON.stringify(mesa)); } catch { /* modo privado */ }
-}
+let mesa = leer('zumbi-mesa');
+if (!mesa) escribir('zumbi-mesa', mesa = { codigo: azar(10), secreto: azar(32) });
+// Los cobros reales usan un código aparte, que solo conoce Square: el enlace de pago no puede darlos por cobrados.
+const mesaActiva = () => conSquare() ? datos.mesaSquare : mesa;
 const enlace = () => new URL('pagar.html?m=' + mesa.codigo, location.href).href;
 
 let remoto = null;
-const cerrarRemoto = id => rpc('zumbi_cerrar', { id, secreto: mesa.secreto }).catch(() => {});
+const cerrarRemoto = (id, secreto) => rpc('zumbi_cerrar', { id, secreto }).catch(() => {});
 function soltar() {
   if (!remoto) return;
   remoto.vivo = false;
-  if (remoto.id && !remoto.pagado) cerrarRemoto(remoto.id);
+  if (remoto.id && !remoto.pagado) cerrarRemoto(remoto.id, remoto.mesa.secreto);
   remoto = null;
 }
 async function escuchar() {
-  if (!RED.url) return;
-  const r = remoto = { vivo: true }, c = cuenta(), p = persona();
-  const senal = t => { if (r.vivo && $('#senal')) $('#senal').textContent = t; };
+  const r = remoto = { vivo: true, mesa: mesaActiva() }, c = cuenta(), p = persona(), real = conSquare();
+  const senal = (t, listo) => {
+    if (!r.vivo || !$('#senal')) return;
+    if ($('#senal').textContent !== t) $('#senal').textContent = t;
+    if ($('#listo')) $('#listo').disabled = !listo;
+  };
   while (r.vivo) {
     try {
       if (!r.id) {
-        r.id = await rpc('zumbi_abrir', { mesa: mesa.codigo, secreto: mesa.secreto, de: datos.usuario, concepto: c.concepto, nombre: p.nombre, importe: p.importe, rechazar });
-        if (!r.vivo) return cerrarRemoto(r.id);
+        r.id = await rpc('zumbi_abrir', { mesa: r.mesa.codigo, secreto: r.mesa.secreto, de: datos.usuario, concepto: c.concepto, nombre: p.nombre, importe: p.importe, rechazar: !real && rechazar });
+        if (!r.vivo) return cerrarRemoto(r.id, r.mesa.secreto);
       }
-      const estado = await rpc('zumbi_estado', { id: r.id, secreto: mesa.secreto });
+      const estado = await rpc('zumbi_estado', { id: r.id, secreto: r.mesa.secreto });
       if (!r.vivo) return;
-      if (estado === 'pagado') { r.pagado = true; return aceptar(); }
+      if (estado === 'pagado') { r.pagado = true; return aceptar(real ? 'tarjeta' : 'presentacion'); }
       if (estado === 'rechazado') { rechazar = false; cobro.fase = 'rechazado'; ir('cobro'); return pitido(false); }
-      if (estado === 'cerrado' || !estado) r.id = null;
-      senal(estado === 'visto' ? `${c.directo ? 'El cliente' : p.nombre} está pagando en su móvil` : 'Listo para cobrar');
-    } catch { senal('Sin conexión. Toca el hexágono para simular el pago.'); }
+      if (estado === 'cerrado' || !estado) { r.id = null; await espera(900); continue; }
+      senal(real ? (r.enSquare ? 'Termina el cobro en Square' : 'Listo para cobrar') : estado === 'visto' ? 'Pagando desde su móvil' : 'Acerca la tarjeta o el móvil', true);
+    } catch { senal(real ? 'Sin conexión' : 'Acerca la tarjeta o el móvil', false); }
     await espera(900);
   }
+}
+
+/* Abre la app Square con el importe puesto. Al terminar, Square abre cobrado.html, que avisa a escuchar(). */
+const abrirApp = url => { location.href = url; };
+function cobrarEnSquare() {
+  if (!remoto?.id) return;
+  remoto.enSquare = true;
+  abrirApp('square-commerce-v1://payment/create?data=' + encodeURIComponent(JSON.stringify({
+    amount_money: { amount: String(persona().importe), currency_code: 'EUR' },
+    callback_url: new URL('cobrado.html', location.href).href,
+    client_id: datos.square, version: '1.3', notes: 'ZumBi: ' + cuenta().concepto, state: remoto.mesa.codigo,
+    options: { supported_tender_types: ['CREDIT_CARD'], auto_return: true }
+  })));
+  const r = remoto;
+  setTimeout(() => { if (r.vivo && !document.hidden) avisar('¿Tienes instalada la app Square?'); }, 3000);
 }
 
 /* ---------- Cobro ---------- */
@@ -315,39 +311,25 @@ function pitido(ok) {
       o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .24);
     });
   } catch { /* sin sonido */ }
-  navigator.vibrate?.(ok ? 80 : [60, 60, 60]);
 }
-function aceptar() {
+/* iOS no deja vibrar a las webs, pero sí da el toque háptico de sus interruptores. */
+const toque = () => $('#haptico').click();
+
+function aceptar(metodo) {
   const p = persona();
   if (p.pagado) return;
-  p.pagado = Date.now(); p.metodo = cobro.metodo;
-  guardar(); cobro.fase = 'aceptado'; ir('cobro'); recienPagado = p.id; pitido(true);
+  p.pagado = Date.now(); p.metodo = metodo;
+  guardar(); cobro.fase = 'aceptado'; ir('cobro'); recienPagado = p.id; pitido(true); toque();
 }
-function procesar(ms) {
-  if (cobro.fase !== 'espera') return;
-  const falla = rechazar && cobro.metodo === 'tarjeta';
+function presentar() {
+  if (cobro.fase !== 'espera' || conSquare()) return;
+  const falla = rechazar;
   cobro.fase = 'procesando'; ir('cobro');
   reloj = setTimeout(() => {
-    if (!falla) return aceptar();
+    if (!falla) return aceptar('presentacion');
     rechazar = false; cobro.fase = 'rechazado'; ir('cobro'); pitido(false);
-  }, ms);
+  }, 1300);
 }
-
-/* ---------- Diálogos ---------- */
-
-function dialogo(html) {
-  const d = $('#dialogo');
-  d.innerHTML = html;
-  if (!d.open) d.showModal();
-}
-const cerrar = () => $('#dialogo').close();
-let relojAviso;
-function avisar(t) {
-  const a = $('#mensaje'); a.textContent = t; a.classList.add('ver');
-  clearTimeout(relojAviso); relojAviso = setTimeout(() => a.classList.remove('ver'), 2600);
-}
-
-/* Cobro directo, sin dividir. No se guarda hasta que se paga; si se cancela, desaparece. */
 function cobrarDirecto(concepto, total) {
   const ahora = Date.now();
   datos.cuentas.unshift({
@@ -357,13 +339,31 @@ function cobrarDirecto(concepto, total) {
   abierta = datos.cuentas[0].id; acciones.cobrar(0);
 }
 
+/* ---------- Hojas y avisos ---------- */
+
+function hoja(titulo, html) {
+  const d = $('#dialogo');
+  d.innerHTML = `<div class="asa"></div><header><h2>${titulo}</h2>${redondo('cerrar', 'cerrar', 'Cerrar')}</header>${html}`;
+  if (!d.open) d.showModal();
+}
+const cerrar = () => $('#dialogo').close();
+let relojAviso;
+function avisar(t) {
+  const a = $('#mensaje'); a.textContent = t; a.classList.add('ver');
+  clearTimeout(relojAviso); relojAviso = setTimeout(() => a.classList.remove('ver'), 2600);
+}
+
 function tecla(t) {
-  let v = nueva.total;
-  if (t === 'borrar') v = Math.floor(v / 10); else for (const d of t) v = v * 10 + +d;
-  if (v > 999999) return;
-  nueva.total = v;
-  $('#importe').textContent = euros(v);
-  $('[data-a=aPersonas]').disabled = !v;
+  let v = nueva.texto;
+  if (t === 'borrar') v = v.slice(0, -1);
+  else if (t === ',') { if (v.includes(',')) return; v = (v || '0') + ','; }
+  else v = v === '0' ? t : v + t;
+  if (/,\d{3}/.test(v) || (aCentimos(v.replace(/,$/, '') || '0') > MAX_IMPORTE)) return;
+  nueva.texto = v === '0' && t === 'borrar' ? '' : v;
+  nueva.total = aCentimos(nueva.texto.replace(/,$/, '') || '0');
+  const i = $('#importe');
+  i.innerHTML = tecleado(); i.className = `enorme ${cuerpoImporte()} ${nueva.texto ? '' : 'vacia'}`;
+  $('[data-a=seguir]').disabled = !nueva.total;
 }
 
 function atras() {
@@ -371,48 +371,49 @@ function atras() {
   if (vista === 'cobro' && cobro.fase === 'procesando') return;
   if (vista === 'cobro') return ir('cuenta');
   if (vista === 'personas') return ir('importe');
-  if (vista !== 'entrar') ir('inicio');
+  if (vista === 'cuenta' || vista === 'recibo') return ir('actividad');
+  if (vista === 'actividad') acciones.directo();
 }
 
 /* ---------- Acciones ---------- */
 
 const acciones = {
-  atras,
-  inicio: () => ir('inicio'),
+  atras, tecla, cerrar,
+  directo: () => { nueva = cobroNuevo(); abierta = null; ir('importe'); },
+  nueva: () => {
+    nueva = { ...cobroNuevo(), directo: false, conmigo: true, gente: ['Tú', 'Marta', 'Luis', 'Carmen'].map((nombre, i) => ({ id: i, nombre, yo: i === 0, fijo: null })) };
+    abierta = null; ir('importe');
+  },
+  actividad: () => ir('actividad'),
   verCuenta: () => ir('cuenta'),
   recibo: () => ir('recibo'),
-  repetirEste: () => cobrarDirecto(cuenta().concepto, cuenta().total),
-  nueva: () => { nueva = borrador(); ir('importe'); },
-  directo: () => { nueva = { directo: true, concepto: '', total: 0 }; ir('importe'); },
+  seguir: () => { if (nueva.total) nueva.directo ? cobrarDirecto(nueva.concepto, nueva.total) : ir('personas'); },
+  concepto: () => {
+    hoja('Concepto', `<form data-f="concepto"><input name="concepto" aria-label="Concepto" maxlength="28" placeholder="Café, clase, cena" value="${esc(nueva.concepto)}" autocomplete="off" enterkeyhint="done">
+      <button class="boton miel">Guardar</button></form>`);
+    $('#dialogo input').focus();
+  },
   repetir: () => {
-    const c = datos.cuentas[0];
+    const c = cuenta();
     if (c.directo) return cobrarDirecto(c.concepto, c.total);
-    nueva = borrador(c.concepto, c.total, c.gente.map(p => p.nombre), c.gente[0].yo);
+    nueva = { directo: false, concepto: c.concepto, texto: aTexto(c.total), total: c.total, conmigo: c.gente[0].yo, gente: c.gente.map((p, i) => ({ id: i, nombre: p.nombre, yo: p.yo, fijo: null })) };
     ir('personas');
   },
-  tecla,
-  aPersonas: () => { if (nueva.total) nueva.directo ? cobrarDirecto(nueva.concepto, nueva.total) : ir('personas'); },
   mas: () => {
-    const usados = nueva.gente.map(p => p.nombre);
-    const id = Math.max(...nueva.gente.map(p => p.id)) + 1;
+    const usados = nueva.gente.map(p => p.nombre), id = Math.max(...nueva.gente.map(p => p.id)) + 1;
     nueva.gente.push({ id, nombre: NOMBRES.find(n => !usados.includes(n)) || 'Persona ' + (nueva.gente.length + 1), yo: false, fijo: null });
     pintar();
   },
   menos: () => { if (nueva.gente.length > 2) { nueva.gente.pop(); pintar(); } },
   ajustar: id => {
-    const i = nueva.gente.findIndex(p => p.id === +id), p = nueva.gente[i];
-    const actual = repartir(nueva.total, nueva.gente).partes[i];
-    dialogo(`<form data-f="ajustar" data-id="${p.id}"><h2>${p.yo ? 'Tu parte' : 'Parte de ' + esc(p.nombre)}</h2>
-      <label for="parte">Importe en euros</label>
-      <input id="parte" name="parte" inputmode="decimal" value="${(Math.max(0, actual) / 100).toFixed(2).replace('.', ',')}" autocomplete="off">
-      <p class="aviso" id="errorParte" role="alert" hidden></p>
-      <button class="boton verde">Guardar</button>
-      ${p.fijo != null ? boton('Volver a partes iguales', 'igualar', 'turquesa', `type="button" data-id="${p.id}"`) : ''}
-      ${boton('Cancelar', 'cerrar', 'gris', 'type="button"')}</form>`);
-    $('#parte').select();
+    const i = nueva.gente.findIndex(p => p.id === +id), p = nueva.gente[i], actual = Math.max(0, repartir(nueva.total, nueva.gente).partes[i]);
+    hoja(p.yo ? 'Tu parte' : 'Parte de ' + esc(p.nombre), `<form data-f="ajustar" data-id="${p.id}">
+      <input name="parte" aria-label="Importe en euros" inputmode="decimal" value="${(actual / 100).toFixed(2).replace('.', ',')}" autocomplete="off">
+      <p class="aviso" id="error" role="alert" hidden></p><button class="boton miel">Guardar</button>
+      ${p.fijo != null ? boton('Volver a partes iguales', 'igualar', 'texto', `type="button" data-id="${p.id}"`) : ''}</form>`);
+    $('#dialogo input').select();
   },
   igualar: id => { nueva.gente.find(p => p.id === +id).fijo = null; cerrar(); pintar(); },
-  cerrar,
   crear: () => {
     const { partes, valido } = repartir(nueva.total, nueva.gente);
     if (!valido) return;
@@ -421,68 +422,70 @@ const acciones = {
       id: 'c' + ahora, concepto: nueva.concepto.trim() || 'Gasto compartido', total: nueva.total, creada: ahora,
       gente: nueva.gente.map((p, i) => ({
         id: p.id, nombre: p.nombre.trim() || 'Persona ' + (i + 1), yo: p.yo, importe: partes[i],
-        pagado: p.yo ? ahora : partes[i] === 0 ? ahora : null, metodo: p.yo ? 'propia' : partes[i] === 0 ? 'efectivo' : null
+        pagado: p.yo || partes[i] === 0 ? ahora : null, metodo: p.yo ? 'propia' : partes[i] === 0 ? 'efectivo' : null
       }))
     };
-    datos.cuentas.unshift(c); guardar(); abierta = c.id; nueva = null; ir('cuenta');
+    datos.cuentas.unshift(c); guardar(); abierta = c.id; ir(pendientes(c).length ? 'cuenta' : 'recibo');
   },
   abrir: id => { abierta = id; ir(pendientes(cuenta()).length ? 'cuenta' : 'recibo'); },
-  cobrar: id => { cobro = { pid: +id, metodo: 'tarjeta', fase: 'espera' }; ir('cobro'); },
-  metodo: m => { cobro.metodo = m; cobro.fase = 'espera'; ir('cobro'); },
+  cobrar: id => { cobro = { pid: +id, fase: 'espera' }; ir('cobro'); },
   reintentar: () => { cobro.fase = 'espera'; ir('cobro'); },
-  acercar: () => procesar(1500),
-  /* Abre el menú de compartir. En iPhone, al juntarlo con otro, AirDrop le pasa el enlace. */
-  pasar: () => navigator.share({ title: 'Pagar con ZumBi', url: enlace() }).catch(e => { if (e.name !== 'AbortError') avisar('No se ha podido compartir'); }),
-  efectivo: () => aceptar(),
+  acercar: presentar,
+  square: cobrarEnSquare,
+  efectivo: () => aceptar('efectivo'),
   compartir: async () => {
-    const c = cuenta();
-    const text = `${c.concepto}: ${euros(c.total)}\n` + c.gente.map(p => `${p.nombre}: ${euros(p.importe)}`).join('\n') + '\nRecibo de demostración de ZumBi';
+    const c = cuenta(), sinCargo = c.gente.some(p => p.metodo === 'presentacion');
+    const text = `${c.concepto}: ${euros(c.total)}\n` + c.gente.map(p => `${p.nombre}: ${euros(p.importe)}`).join('\n') + (sinCargo ? '\nPresentación de ZumBi, sin cargo' : '');
     try {
       if (navigator.share) await navigator.share({ title: 'ZumBi', text });
       else { await navigator.clipboard.writeText(text); avisar('Recibo copiado'); }
     } catch (e) { if (e.name !== 'AbortError') avisar('No se ha podido compartir'); }
   },
-  menu: () => {
-    const c = vista === 'cuenta' && cuenta();
-    dialogo(`<h2>Menú</h2>
-      ${boton('Ir al inicio', 'menuInicio', 'verde')}
-      ${c ? boton('Eliminar este gasto', 'pedirEliminar', 'gris') : ''}
-      <h3>Controles de la demo</h3>
-      <label class="interruptor"><span>Rechazar el próximo pago con tarjeta</span><input type="checkbox" data-c="rechazar" ${rechazar ? 'checked' : ''}></label>
-      ${RED.url ? boton('Enlace de cobro y código QR', 'etiqueta', 'gris') : ''}
-      ${boton('Reiniciar la demo', 'pedirReinicio', 'gris')}
-      ${boton('Cerrar', 'cerrar', 'linea')}`);
-  },
-  etiqueta: () => {
+  ajustes: () => hoja('Ajustes', `
+    <ul class="grupo">
+      <li><button data-a="conectar"><span>Cobro con tarjeta</span><span class="gris">${conSquare() ? 'Square' : 'Sin conectar'}</span>${icono('sigue')}</button></li>
+      ${conSquare() ? '' : `<li><button data-a="codigo"><span>Pagar desde otro móvil</span>${icono('sigue')}</button></li>
+      <li><label class="interruptor"><span>Rechazar el próximo cobro</span><input type="checkbox" data-c="rechazar" ${rechazar ? 'checked' : ''}></label></li>`}
+    </ul>
+    ${conSquare() ? '' : '<p class="pie-grupo">Hasta que conectes Square, los cobros con tarjeta son de presentación y no mueven dinero</p>'}
+    <ul class="grupo"><li><button class="peligro" data-a="pedirBorrado">Borrar los datos de ZumBi</button></li></ul>`),
+  conectar: () => conSquare()
+    ? hoja('Square', `<p>Los cobros con tarjeta son reales y llegan a tu cuenta de Square.</p>${boton('Desconectar', 'desconectar', 'gris-boton')}`)
+    : hoja('Conectar Square', `<p>Square cobra la tarjeta en este mismo iPhone. Necesitas su app instalada y una cuenta activada.</p>
+      <form data-f="square"><input name="id" aria-label="Application ID de Square" placeholder="sq0idp-…" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <p class="aviso" id="error" role="alert" hidden>El Application ID empieza por sq0idp-</p><button class="boton miel">Conectar</button></form>`),
+  desconectar: () => { delete datos.square; delete datos.mesaSquare; guardar(); cerrar(); if (vista === 'cobro' && cobro.fase === 'espera') ir('cobro'); avisar('Square desconectado'); },
+  codigo: () => {
     const q = qrcode(0, 'M'); q.addData(enlace()); q.make();
-    dialogo(`<h2>Enlace de cobro</h2><p class="url">${esc(enlace())}</p>
-      <details><summary>Ver como código QR</summary><div class="qr">${q.createSvgTag({ scalable: true, margin: 0 })}</div></details>
-      ${boton('Copiar enlace', 'copiarEnlace')}${boton('Cerrar', 'cerrar', 'gris')}`);
+    hoja('Pagar desde otro móvil', `<div class="qr">${q.createSvgTag({ scalable: true, margin: 0 })}</div><p class="gris centro">Muestra el cobro que tengas abierto</p>
+      ${boton('Enviar enlace', 'pasar')}`);
   },
-  copiarEnlace: async () => {
-    try { await navigator.clipboard.writeText(enlace()); cerrar(); avisar('Enlace copiado'); }
-    catch { avisar('No se ha podido copiar'); }
+  pasar: async () => {
+    try {
+      if (navigator.share) await navigator.share({ title: 'Pagar con ZumBi', url: enlace() });
+      else { await navigator.clipboard.writeText(enlace()); cerrar(); avisar('Enlace copiado'); }
+    } catch (e) { if (e.name !== 'AbortError') avisar('No se ha podido compartir'); }
   },
-  menuInicio: () => { cerrar(); ir('inicio'); },
-  pedirEliminar: () => dialogo(`<h2>¿Eliminar este gasto?</h2><p>Se borrarán también los cobros que ya has registrado.</p>
-    ${boton('Eliminar', 'eliminar', 'negro')}${boton('Conservar', 'cerrar', 'gris')}`),
-  eliminar: () => { datos.cuentas = datos.cuentas.filter(c => c.id !== abierta); guardar(); cerrar(); ir('inicio'); avisar('Gasto eliminado'); },
-  pedirReinicio: () => dialogo(`<h2>¿Reiniciar la demo?</h2><p>Se borran tus gastos y vuelven los de ejemplo.</p>
-    ${boton('Reiniciar', 'reiniciar', 'negro')}${boton('Cancelar', 'cerrar', 'gris')}`),
-  reiniciar: () => { datos = { usuario: '', cuentas: ejemplo() }; rechazar = false; guardar(); cerrar(); ir('entrar'); }
+  opciones: () => hoja(esc(cuenta().concepto), `<ul class="grupo"><li><button class="peligro" data-a="eliminar">Eliminar este gasto</button></li></ul><p class="pie-grupo">Se borran también los cobros anotados. El dinero ya cobrado no se devuelve</p>`),
+  eliminar: () => { datos.cuentas = datos.cuentas.filter(c => c.id !== abierta); guardar(); cerrar(); ir('actividad'); avisar('Gasto eliminado'); },
+  pedirBorrado: () => hoja('¿Borrar los datos?', `<p>Se borran tu nombre, la actividad y la conexión con Square de este iPhone.</p>${boton('Borrar', 'borrarTodo', 'rojo')}`),
+  borrarTodo: () => { datos = { usuario: '', cuentas: [], v: 2 }; nueva = cobroNuevo(); abierta = null; rechazar = false; guardar(); cerrar(); ir('entrar'); }
 };
 
 const formularios = {
-  entrar: f => { const n = f.usuario.value.trim(); if (n) { datos.usuario = n; guardar(); ir('inicio'); } },
-  bizum: f => {
-    if (/^(\+34)?[67]\d{8}$/.test(f.tel.value.replace(/\s/g, ''))) procesar(2600);
-    else { $('#errorTel').hidden = false; f.tel.focus(); }
+  entrar: f => { const n = f.usuario.value.trim(); if (n) { datos.usuario = n; guardar(); ir('importe'); } },
+  concepto: f => { nueva.concepto = f.concepto.value.trim(); cerrar(); pintar(); },
+  square: f => {
+    const id = f.id.value.trim();
+    if (!/^sq0idp-[\w-]{10,}$/.test(id)) return void ($('#error').hidden = false);
+    datos.square = id; datos.mesaSquare = { codigo: azar(10), secreto: azar(32) }; guardar(); cerrar(); avisar('Square conectado');
+    if (vista === 'cobro' && cobro.fase === 'espera') ir('cobro');
   },
   ajustar: f => {
-    const v = aCentimos(f.parte.value), e = $('#errorParte');
+    const v = aCentimos(f.parte.value), e = $('#error');
     e.hidden = false;
-    if (v == null) return void (e.textContent = 'Escribe un importe, por ejemplo 12,50.');
-    if (v > nueva.total) return void (e.textContent = `No puede superar el total, ${euros(nueva.total)}.`);
+    if (v == null) return void (e.textContent = 'Escribe un importe, por ejemplo 12,50');
+    if (v > nueva.total) return void (e.textContent = `No puede superar ${euros(nueva.total)}`);
     nueva.gente.find(p => p.id === +f.dataset.id).fijo = v;
     cerrar(); pintar();
   }
@@ -490,39 +493,37 @@ const formularios = {
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
-  if (b && !b.disabled) acciones[b.dataset.a](b.dataset.id);
+  if (b && !b.disabled) { if (e.isTrusted) toque(); acciones[b.dataset.a](b.dataset.id); }
   else if (e.target === $('#dialogo')) cerrar();
 });
 document.addEventListener('submit', e => { e.preventDefault(); formularios[e.target.dataset.f](e.target); });
 document.addEventListener('input', e => {
-  const { i, id } = e.target.dataset;
-  if (i === 'concepto') nueva.concepto = e.target.value;
-  if (i === 'nombre') nueva.gente.find(p => p.id === +id).nombre = e.target.value;
+  if (e.target.dataset.i === 'nombre') nueva.gente.find(p => p.id === +e.target.dataset.id).nombre = e.target.value;
 });
 document.addEventListener('change', e => {
   const c = e.target.dataset.c;
   if (c === 'rechazar') { rechazar = e.target.checked; if (remoto) ir('cobro'); }
   if (c === 'conmigo') {
-    nueva.conmigo = e.target.checked;
     const p = nueva.gente[0];
-    p.yo = nueva.conmigo;
+    p.yo = nueva.conmigo = e.target.checked;
     p.nombre = p.yo ? 'Tú' : NOMBRES.find(n => !nueva.gente.some(q => q.nombre === n)) || 'Persona 1';
     pintar();
   }
 });
 document.addEventListener('keydown', e => {
   if (e.target.matches('.celda') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return acciones.cobrar(e.target.dataset.id); }
-  if (vista !== 'importe' || $('#dialogo').open || e.target.matches('input')) return;
+  if (vista !== 'importe' || $('#dialogo').open) return;
   if (/^\d$/.test(e.key)) tecla(e.key);
-  if (e.key === 'Enter' && !e.target.matches('button')) acciones.aPersonas();
+  if (e.key === ',' || e.key === '.') tecla(',');
   if (e.key === 'Backspace') tecla('borrar');
+  if (e.key === 'Enter' && !e.target.matches('button')) acciones.seguir();
 });
 
-/* El gesto «atrás» del móvil vuelve a la pantalla anterior en vez de salir de la app. */
+/* El gesto «atrás» vuelve a la pantalla anterior en vez de salir de la app. */
 try {
   history.pushState(0, '');
   addEventListener('popstate', () => { atras(); history.pushState(0, ''); });
 } catch { /* abierto como archivo local */ }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
-pintar();
+pintar(true);

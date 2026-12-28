@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ZumBi</title>
-<meta name="description" content="Demo de ZumBi: divide un gasto y cobra a cada persona con tu móvil.">
+<meta name="description" content="ZumBi: cobra con tu iPhone.">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#f0b101">
+<meta name="theme-color" content="#0e0e0d">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ZumBi">
 <link rel="manifest" href="manifest.webmanifest">
@@ -19,6 +20,7 @@
 <div id="app"></div>
 <dialog id="dialogo"></dialog>
 <div id="mensaje" role="status"></div>
+<label id="haptico" hidden aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
 <script src="qrcode.js"></script>
 <script src="comun.js"></script>
 <script src="app.js"></script>
